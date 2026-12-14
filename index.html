@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SADAT CAFE</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0d0a08;
+      color: #f8fafc;
+      font-family: Tahoma, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .frame {
+      width: 1080px;
+      max-width: 100%;
+      background: #16110e;
+      border: 2px solid #f5b727;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <canvas id="gameCanvas" width="1080" height="720"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const WIDTH = 1080;
+    const HEIGHT = 720;
+
+    const COLORS = {
+      wall: "#451e13",
+      wallDark: "#33140c",
+      floor: "#2c1a11",
+      floorDark: "#1c110b",
+      panel: "#16110e",
+      card: "#241d18",
+      cardSel: "#342920",
+      gold: "#f5b727",
+      cream: "#f8fafc",
+      coral: "#fb7185",
+      mint: "#2dd4bf",
+      iceBlue: "#38bdf8",
+      coffeeBrown: "#7c3f1d"
+    };
+
+    const SHIRT_COLORS = ["#2563eb", "#db2777", "#d97706", "#059669", "#7c3aed", "#dc2626"];
+    const SKIN_TONES = ["#f1c29b", "#e0ac7e", "#c68652", "#8d5524"];
+
+    const MENU_ITEMS = {
+      "إسبريسو": { price: 20, liquid: "#4a2210", top: "#b46936" },
+      "لاتيه": { price: 30, liquid: "#b57c4c", top: "#fffbeb" },
+      "كابتشينو": { price: 35, liquid: "#8c5327", top: "#ffffff" },
+      "شاي نعناع": { price: 15, liquid: "#d97706", top: "#34d399" },
+      "موكا مثلج": { price: 40, liquid: "#3e2219", top: "#fde68a" }
+    };
+
+    const EXTRAS = ["ثلج", "فوم إضافي", "سكر زيادة"];
+
+    const TABLES = [
+      { id: 1, x: 395, y: 245, seatX: 395, seatY: 210 },
+      { id: 2, x: 675, y: 245, seatX: 675, seatY: 210 },
+      { id: 3, x: 395, y: 350, seatX: 395, seatY: 315 },
+      { id: 4, x: 675, y: 350, seatX: 675, seatY: 315 }
+    ];
+
+    const DOOR_X = 935, DOOR_Y = 260;
+    const BAR_SERVE_X = 380, BAR_SERVE_Y = 210;
+
+    let audioCtx = null;
+    function playSfx(kind, enabled) {
+      if (!enabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (kind === "click") {
+          osc.frequency.setValueAtTime(640, now);
+          gain.gain.setValueAtTime(0.06, now);
+          osc.start(now);
+          osc.stop(now + 0.035);
+        } else if (kind === "prep") {
+          osc.frequency.setValueAtTime(780, now);
+          gain.gain.setValueAtTime(0.07, now);
+          osc.start(now);
+          osc.stop(now + 0.055);
+        } else if (kind === "serve") {
+          osc.frequency.setValueAtTime(920, now);
+          osc.frequency.setValueAtTime(1180, now + 0.07);
+          gain.gain.setValueAtTime(0.08, now);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        } else if (kind === "miss") {
+          osc.frequency.setValueAtTime(270, now);
+          gain.gain.setValueAtTime(0.08, now);
+          osc.start(now);
+          osc.stop(now + 0.13);
+        }
+      } catch (e) {}
+    }
+
+    class SeatedGuest {
+      constructor(gid, tableInfo, level) {
+        this.gid = gid;
+        this.tableId = tableInfo.id;
+        this.seatX = tableInfo.seatX;
+        this.seatY = tableInfo.seatY;
+        this.tableX = tableInfo.x;
+        this.tableY = tableInfo.y;
+
+        this.x = DOOR_X;
+        this.y = DOOR_Y;
+        this.speed = 145;
+        this.shirt = SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)];
+        this.skin = SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)];
+        this.hasCap = Math.random() < 0.35;
+
+        this.phase = "WALKING_TO_TABLE";
+        const drinks = Object.keys(MENU_ITEMS);
+        this.drink = drinks[Math.floor(Math.random() * drinks.length)];
+        this.qty = level >= 2 ? Math.floor(Math.random() * 3) + 1 : Math.floor(Math.random() * 2) + 1;
+        this.extra = (level >= 2 && Math.random() < 0.6) ? EXTRAS[Math.floor(Math.random() * EXTRAS.length)] : null;
+        const unitPrice = MENU_ITEMS[this.drink].price + (this.extra ? 5 : 0);
+        this.price = unitPrice * this.qty;
+
+        this.maxPatience = Math.max(14, 23 - (level - 1) * 0.9);
+        this.patience = this.maxPatience;
+        this.drinkTimer = 2.4;
+        this.walkPhase = Math.random() * 6.28;
+        this.bubble = "";
+      }
+
+      moveToward(tx, ty, dt) {
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        const dist = Math.hypot(dx, dy);
+        const step = this.speed * dt;
+        if (dist <= step || dist === 0) {
+          this.x = tx;
+          this.y = ty;
+          return true;
+        }
+        this.x += (dx / dist) * step;
+        this.y += (dy / dist) * step;
+        this.walkPhase += dt * 12;
+        return false;
+      }
+
+      update(dt) {
+        if (this.phase === "WALKING_TO_TABLE") {
+          if (this.moveToward(this.seatX, this.seatY, dt)) {
+            this.phase = "WAITING_ORDER";
+          }
+        } else if (this.phase === "WAITING_ORDER") {
+          this.patience -= dt;
+        } else if (this.phase === "DRINKING") {
+          this.drinkTimer -= dt;
+          if (this.drinkTimer <= 0) {
+            this.phase = "LEAVING_HAPPY";
+            this.bubble = "قهوة ممتازة!";
+          }
+        } else if (this.phase === "LEAVING_HAPPY" || this.phase === "LEAVING_MAD") {
+          this.moveToward(DOOR_X, DOOR_Y, dt);
+        }
+      }
+
+      get isDone() {
+        return (this.phase === "LEAVING_HAPPY" || this.phase === "LEAVING_MAD") &&
+               Math.hypot(this.x - DOOR_X, this.y - DOOR_Y) < 6;
+      }
+    }
+
+    class RunnerWaiter {
+      constructor(guest, drink, qty) {
+        this.guest = guest;
+        this.drink = drink;
+        this.qty = qty;
+        this.x = BAR_SERVE_X;
+        this.y = BAR_SERVE_Y;
+        this.speed = 215;
+        this.phase = "TO_TABLE";
+        this.walkPhase = 0;
+      }
+
+      update(dt, onDelivered) {
+        const tx = this.guest.tableX;
+        const ty = this.guest.tableY + 16;
+        if (this.phase === "TO_TABLE") {
+          const dx = tx - this.x;
+          const dy = ty - this.y;
+          const dist = Math.hypot(dx, dy);
+          const step = this.speed * dt;
+          this.walkPhase += dt * 14;
+          if (dist <= step || dist === 0) {
+            this.x = tx;
+            this.y = ty;
+            this.phase = "BACK_TO_BAR";
+            onDelivered(this.guest);
+          } else {
+            this.x += (dx / dist) * step;
+            this.y += (dy / dist) * step;
+          }
+          return false;
+        } else {
+          const dx = BAR_SERVE_X - this.x;
+          const dy = BAR_SERVE_Y - this.y;
+          const dist = Math.hypot(dx, dy);
+          const step = this.speed * dt;
+          this.walkPhase += dt * 14;
+          if (dist <= step || dist === 0) {
+            this.x = BAR_SERVE_X;
+            this.y = BAR_SERVE_Y;
+            return true;
+          }
+          this.x += (dx / dist) * step;
+          this.y += (dy / dist) * step;
+          return false;
+        }
+      }
+    }
+
+    const app = {
+      soundEnabled: true,
+      state: "MENU",
+      bestCash: 0,
+      gidCounter: 1,
+      cash: 0,
+      tips: 0,
+      servedCount: 0,
+      lives: 3,
+      level: 1,
+      spawnTimer: 0,
+      guests: [],
+      waiters: [],
+      selectedGid: null,
+      prepDrink: null,
+      prepExtras: new Set(),
+      qty: 0,
+      pourAnim: 0,
+      statusMsg: "دوس على زبون على ترابيزة، اختار المشروب واطلع بالعدد ▲، ودوس تسليم للويتر!",
+      statusColor: COLORS.gold,
+      boxes: {}
+    };
+
+    function occupiedTableIds() {
+      return new Set(app.guests.filter(g => g.phase !== "LEAVING_MAD").map(g => g.tableId));
+    }
+
+    function freeTable() {
+      const busy = occupiedTableIds();
+      const free = TABLES.filter(t => !busy.has(t.id));
+      if (!free.length) return null;
+      return free[Math.floor(Math.random() * free.length)];
+    }
+
+    function spawnGuest() {
+      const tbl = freeTable();
+      if (!tbl) return;
+      const g = new SeatedGuest(app.gidCounter++, tbl, app.level);
+      app.guests.push(g);
+      if (app.selectedGid === null) {
+        app.selectedGid = g.gid;
+      }
+    }
+
+    function getSelectedGuest() {
+      for (const g of app.guests) {
+        if (g.gid === app.selectedGid && (g.phase === "WALKING_TO_TABLE" || g.phase === "WAITING_ORDER")) {
+          return g;
+        }
+      }
+      const waiting = app.guests.filter(g => g.phase === "WALKING_TO_TABLE" || g.phase === "WAITING_ORDER");
+      app.selectedGid = waiting.length ? waiting[0].gid : null;
+      return waiting.length ? waiting[0] : null;
+    }
+
+    function resetShift() {
+      app.cash = 0;
+      app.tips = 0;
+      app.servedCount = 0;
+      app.lives = 3;
+      app.level = 1;
+      app.spawnTimer = 0;
+      app.guests = [];
+      app.waiters = [];
+      app.selectedGid = null;
+      app.prepDrink = null;
+      app.prepExtras.clear();
+      app.qty = 0;
+      app.pourAnim = 0;
+      app.statusMsg = "دوس على زبون على ترابيزة، اختار المشروب واطلع بالعدد ▲، ودوس تسليم للويتر!";
+      app.statusColor = COLORS.gold;
+      spawnGuest();
+    }
+
+    function dispatchWaiter() {
+      const target = getSelectedGuest();
+      if (!target || target.phase !== "WAITING_ORDER") {
+        app.statusMsg = "اختار زبون قاعد ومنتظر طلبه على ترابيزة!";
+        app.statusColor = COLORS.coral;
+        playSfx("miss", app.soundEnabled);
+        return;
+      }
+      if (!app.prepDrink || app.qty <= 0) {
+        app.statusMsg = "اختار المشروب وتأكد إن العدد أكبر من 0!";
+        app.statusColor = COLORS.coral;
+        playSfx("miss", app.soundEnabled);
+        return;
+      }
+
+      const expectedExtra = target.extra || null;
+      const chosenExtra = app.prepExtras.size === 1 ? [...app.prepExtras][0] : null;
+
+      if (app.prepDrink === target.drink && app.qty === target.qty && chosenExtra === expectedExtra) {
+        const ratio = Math.max(0, target.patience / target.maxPatience);
+        const tip = ratio > 0.35 ? Math.floor(10 * ratio) : 0;
+        const earned = target.price + tip;
+        app.cash += earned;
+        app.tips += tip;
+        app.servedCount += 1;
+        app.bestCash = Math.max(app.bestCash, app.cash);
+        app.level = 1 + Math.floor(app.cash / 180);
+        app.pourAnim = 1.2;
+
+        target.phase = "DRINKING";
+        app.waiters.push(new RunnerWaiter(target, app.prepDrink, app.qty));
+
+        app.prepDrink = null;
+        app.prepExtras.clear();
+        app.qty = 0;
+        app.selectedGid = null;
+
+        const bonus = tip > 0 ? ` (+${tip} إكرامية)` : "";
+        app.statusMsg = `الويتر طالع لترابيزة #${target.tableId}! +${earned} ج${bonus}`;
+        app.statusColor = COLORS.mint;
+        playSfx("serve", app.soundEnabled);
+      } else {
+        app.statusMsg = `الطلب مش مطابق لطلب ترابيزة #${target.tableId}!`;
+        app.statusColor = COLORS.coral;
+        playSfx("miss", app.soundEnabled);
+      }
+    }
+
+    function inBox(x, y, box) {
+      return box && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
+    }
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (WIDTH / rect.width);
+      const y = (e.clientY - rect.top) * (HEIGHT / rect.height);
+
+      if (inBox(x, y, app.boxes.soundBtn)) {
+        app.soundEnabled = !app.soundEnabled;
+        return;
+      }
+
+      if (app.state === "MENU") {
+        if (inBox(x, y, app.boxes.startBtn)) {
+          playSfx("click", app.soundEnabled);
+          resetShift();
+          app.state = "PLAYING";
+        }
+        return;
+      }
+
+      if (app.state === "GAMEOVER") {
+        if (inBox(x, y, app.boxes.restartBtn)) {
+          playSfx("click", app.soundEnabled);
+          resetShift();
+          app.state = "PLAYING";
+        }
+        return;
+      }
+
+      for (const g of app.guests) {
+        if (g.phase === "WALKING_TO_TABLE" || g.phase === "WAITING_ORDER") {
+          if ((Math.abs(x - g.x) <= 45 && Math.abs(y - g.y) <= 55) ||
+              (Math.abs(x - g.tableX) <= 52 && Math.abs(y - g.tableY) <= 32)) {
+            app.selectedGid = g.gid;
+            playSfx("click", app.soundEnabled);
+            return;
+          }
+        }
+      }
+
+      for (const [drink, box] of Object.entries(app.boxes.drinks || {})) {
+        if (inBox(x, y, box)) {
+          app.prepDrink = drink;
+          if (app.qty === 0) app.qty = 1;
+          app.pourAnim = 1.0;
+          app.statusMsg = `تم اختيار: ${drink} — العدد الحالي: ${app.qty}`;
+          app.statusColor = COLORS.mint;
+          playSfx("prep", app.soundEnabled);
+          return;
+        }
+      }
+
+      if (inBox(x, y, app.boxes.qtyUp)) {
+        app.qty = Math.min(99, app.qty + 1);
+        playSfx("click", app.soundEnabled);
+        return;
+      }
+
+      if (inBox(x, y, app.boxes.qtyDown)) {
+        app.qty = Math.max(0, app.qty - 1);
+        playSfx("click", app.soundEnabled);
+        return;
+      }
+
+      for (const [extra, box] of Object.entries(app.boxes.extras || {})) {
+        if (inBox(x, y, box)) {
+          if (app.prepExtras.has(extra)) app.prepExtras.delete(extra);
+          else app.prepExtras.add(extra);
+          playSfx("click", app.soundEnabled);
+          return;
+        }
+      }
+
+      if (inBox(x, y, app.boxes.clearBtn)) {
+        app.prepDrink = null;
+        app.prepExtras.clear();
+        app.qty = 0;
+        app.statusMsg = "تم تفريغ الطلب";
+        app.statusColor = COLORS.cream;
+        playSfx("click", app.soundEnabled);
+        return;
+      }
+
+      if (inBox(x, y, app.boxes.serveBtn)) {
+        dispatchWaiter();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "m" || e.key === "M") {
+        app.soundEnabled = !app.soundEnabled;
+      } else if (e.key === " " && app.state === "MENU") {
+        e.preventDefault();
+        resetShift();
+        app.state = "PLAYING";
+      } else if ((e.key === "r" || e.key === "R") && app.state === "GAMEOVER") {
+        resetShift();
+        app.state = "PLAYING";
+      }
+    });
+
+    function update(dt) {
+      if (app.pourAnim > 0) {
+        app.pourAnim = Math.max(0, app.pourAnim - dt * 3.5);
+      }
+      if (app.state !== "PLAYING") return;
+
+      app.spawnTimer += dt;
+      const spawnInterval = Math.max(2.6, 4.8 - (app.level - 1) * 0.35);
+      if (app.spawnTimer >= spawnInterval) {
+        app.spawnTimer = 0;
+        spawnGuest();
+      }
+
+      for (let i = app.guests.length - 1; i >= 0; i--) {
+        const g = app.guests[i];
+        g.update(dt);
+        if (g.phase === "WAITING_ORDER" && g.patience <= 0) {
+          g.phase = "LEAVING_MAD";
+          g.bubble = "زهقنا ومشينا!";
+          app.lives -= 1;
+          app.statusMsg = `زبون ترابيزة #${g.tableId} مشي زعلان! القلوب: ${Math.max(0, app.lives)}`;
+          app.statusColor = COLORS.coral;
+          playSfx("miss", app.soundEnabled);
+          if (app.lives <= 0) {
+            app.lives = 0;
+            app.state = "GAMEOVER";
+            return;
+          }
+        } else if (g.isDone) {
+          app.guests.splice(i, 1);
+        }
+      }
+
+      for (let i = app.waiters.length - 1; i >= 0; i--) {
+        const done = app.waiters[i].update(dt, (guest) => {
+          guest.bubble = "بالهنا والشفا!";
+        });
+        if (done) app.waiters.splice(i, 1);
+      }
+
+      if (!app.guests.some(g => g.phase !== "LEAVING_MAD")) {
+        spawnGuest();
+      }
+    }
+
+    function drawDrinkGlass(x, y, drinkName, scale = 1.0) {
+      const info = MENU_ITEMS[drinkName];
+      const wTop = 18 * scale;
+      const wBot = 13 * scale;
+      const h = 22 * scale;
+
+      ctx.save();
+      ctx.strokeStyle = COLORS.cream;
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      ctx.beginPath();
+      ctx.arc(x + wTop / 2 + 2 * scale, y, 5 * scale, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+
+      ctx.fillStyle = info.liquid;
+      ctx.beginPath();
+      ctx.moveTo(x - wTop / 2, y - h / 2);
+      ctx.lineTo(x + wTop / 2, y - h / 2);
+      ctx.lineTo(x + wBot / 2, y + h / 2);
+      ctx.lineTo(x - wBot / 2, y + h / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = info.top;
+      ctx.beginPath();
+      ctx.ellipse(x, y - h / 2, wTop / 2, 2.5 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCharacter(x, y, shirtColor, skinColor, hasCap = false, walkPhase = 0, walking = false) {
+      const swing = walking ? 6 * (Math.floor(walkPhase) % 2 === 0 ? 1 : -1) : 0;
+      ctx.save();
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - 8);
+      ctx.lineTo(x - 6 + swing, y + 14);
+      ctx.moveTo(x + 6, y - 8);
+      ctx.lineTo(x + 6 - swing, y + 14);
+      ctx.stroke();
+
+      ctx.fillStyle = shirtColor;
+      ctx.strokeStyle = COLORS.cream;
+      ctx.lineWidth = 1;
+      ctx.fillRect(x - 13, y - 36, 26, 28);
+      ctx.strokeRect(x - 13, y - 36, 26, 28);
+
+      ctx.fillStyle = skinColor;
+      ctx.strokeStyle = "#3b2618";
+      ctx.beginPath();
+      ctx.arc(x, y - 47, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.arc(x - 4, y - 48, 1.8, 0, Math.PI * 2);
+      ctx.arc(x + 4, y - 48, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y - 41);
+      ctx.lineTo(x + 3, y - 41);
+      ctx.stroke();
+
+      if (hasCap) {
+        ctx.fillStyle = COLORS.gold;
+        ctx.fillRect(x - 12, y - 61, 24, 6);
+      }
+      ctx.restore();
+    }
+
+    function drawTopBar() {
+      ctx.fillStyle = COLORS.panel;
+      ctx.fillRect(0, 0, WIDTH, 54);
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 54);
+      ctx.lineTo(WIDTH, 54);
+      ctx.stroke();
+
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 16px Tahoma";
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `الإيراد: ${app.cash} ج   |   إكراميات: ${app.tips} ج   |   المستوى: ${app.level}`,
+        WIDTH - 24, 33
+      );
+
+      const hearts = "♥ ".repeat(app.lives) + "♡ ".repeat(Math.max(0, 3 - app.lives));
+      ctx.fillStyle = COLORS.coral;
+      ctx.font = "bold 17px Tahoma";
+      ctx.textAlign = "left";
+      ctx.fillText(`الصبر: ${hearts}`, 160, 34);
+
+      const sBox = [18, 10, 136, 44];
+      app.boxes.soundBtn = sBox;
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 1;
+      ctx.fillRect(sBox[0], sBox[1], sBox[2] - sBox[0], sBox[3] - sBox[1]);
+      ctx.strokeRect(sBox[0], sBox[1], sBox[2] - sBox[0], sBox[3] - sBox[1]);
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "bold 12px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText(app.soundEnabled ? "الصوت: شغال" : "الصوت: مكتوم", (sBox[0] + sBox[2]) / 2, 31);
+    }
+
+    function drawTable(tbl) {
+      const { x: tx, y: ty, id } = tbl;
+      ctx.fillStyle = "#3b2618";
+      ctx.strokeStyle = "#78553a";
+      ctx.lineWidth = 1;
+      ctx.fillRect(tx - 34, ty - 12, 12, 24);
+      ctx.strokeRect(tx - 34, ty - 12, 12, 24);
+      ctx.fillRect(tx + 22, ty - 12, 12, 24);
+      ctx.strokeRect(tx + 22, ty - 12, 12, 24);
+
+      ctx.fillStyle = "#6b4226";
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(tx, ty, 32, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = COLORS.gold;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "bold 11px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText(`ترابيزة #${id}`, tx, ty + 32);
+    }
+
+    function drawGuest(g) {
+      const { x, y } = g;
+      const isSel = g.gid === app.selectedGid && (g.phase === "WALKING_TO_TABLE" || g.phase === "WAITING_ORDER");
+      if (isSel) {
+        ctx.strokeStyle = COLORS.gold;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 12, 22, 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      drawCharacter(
+        x, y, g.shirt, g.skin,
+        g.hasCap, g.walkPhase,
+        g.phase !== "WAITING_ORDER" && g.phase !== "DRINKING"
+      );
+
+      if (g.phase === "WAITING_ORDER") {
+        const extraTxt = g.extra ? ` + ${g.extra}` : "";
+        const label = `T#${g.tableId}: ${g.qty} ${g.drink}${extraTxt}`;
+        const w = Math.max(114, label.length * 8 + 20);
+        ctx.fillStyle = COLORS.panel;
+        ctx.strokeStyle = isSel ? COLORS.gold : COLORS.cream;
+        ctx.lineWidth = isSel ? 2 : 1;
+        ctx.fillRect(x - w / 2, y - 98, w, 36);
+        ctx.strokeRect(x - w / 2, y - 98, w, 36);
+
+        ctx.fillStyle = COLORS.cream;
+        ctx.font = "bold 11px Tahoma";
+        ctx.textAlign = "center";
+        ctx.fillText(label, x, y - 83);
+
+        const ratio = Math.max(0, g.patience / g.maxPatience);
+        const barCol = ratio > 0.5 ? COLORS.mint : (ratio > 0.25 ? COLORS.gold : COLORS.coral);
+        ctx.fillStyle = "#120e0c";
+        ctx.fillRect(x - w / 2 + 8, y - 72, w - 16, 6);
+        ctx.fillStyle = barCol;
+        ctx.fillRect(x - w / 2 + 8, y - 72, (w - 16) * ratio, 6);
+      } else if (g.bubble) {
+        const col = g.phase === "LEAVING_MAD" ? COLORS.coral : COLORS.mint;
+        ctx.fillStyle = COLORS.panel;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.fillRect(x - 54, y - 86, 108, 24);
+        ctx.strokeRect(x - 54, y - 86, 108, 24);
+        ctx.fillStyle = col;
+        ctx.font = "bold 11px Tahoma";
+        ctx.textAlign = "center";
+        ctx.fillText(g.bubble, x, y - 70);
+      }
+    }
+
+    function drawWaiter(w) {
+      drawCharacter(w.x, w.y, "#d97706", "#e0ac7e", false, w.walkPhase, true);
+      if (w.phase === "TO_TABLE") {
+        ctx.fillStyle = COLORS.gold;
+        ctx.fillRect(w.x + 6, w.y - 24, 24, 4);
+        for (let k = 0; k < Math.min(w.qty, 3); k++) {
+          drawDrinkGlass(w.x + 12 + k * 7, w.y - 28, w.drink, 0.65);
+        }
+      }
+    }
+
+    function drawScenery() {
+      ctx.fillStyle = COLORS.wall;
+      ctx.fillRect(0, 54, WIDTH, 121);
+      ctx.strokeStyle = COLORS.wallDark;
+      ctx.lineWidth = 1;
+      for (let r = 54; r < 175; r += 12) {
+        ctx.beginPath();
+        ctx.moveTo(0, r);
+        ctx.lineTo(WIDTH, r);
+        ctx.stroke();
+        const offset = ((r / 12) | 0) % 2 === 0 ? 0 : 18;
+        for (let c = offset; c < WIDTH; c += 36) {
+          ctx.beginPath();
+          ctx.moveTo(c, r);
+          ctx.lineTo(c, r + 12);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = COLORS.floor;
+      ctx.fillRect(0, 175, WIDTH, 235);
+      ctx.strokeStyle = COLORS.floorDark;
+      for (let r = 175; r < 410; r += 16) {
+        ctx.beginPath();
+        ctx.moveTo(0, r);
+        ctx.lineTo(WIDTH, r);
+        ctx.stroke();
+        const offset = ((r / 16) | 0) % 2 === 0 ? 0 : 24;
+        for (let c = offset; c < WIDTH; c += 48) {
+          ctx.beginPath();
+          ctx.moveTo(c, r);
+          ctx.lineTo(c, r + 16);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = "#3b2216";
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 2;
+      ctx.fillRect(130, 68, 380, 56);
+      ctx.strokeRect(130, 68, 380, 56);
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 20px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText("SADAT CAFE ☕", 320, 103);
+
+      ctx.fillStyle = "#1c1a18";
+      ctx.strokeStyle = "#4a3629";
+      ctx.fillRect(590, 64, 175, 91);
+      ctx.strokeRect(590, 64, 175, 91);
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 12px Tahoma";
+      ctx.fillText("المنيو", 677, 80);
+      const menuLines = ["إسبريسو .. 20", "لاتيه .. 30", "كابتشينو .. 35", "شاي نعناع .. 15", "موكا .. 40"];
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "10px Tahoma";
+      menuLines.forEach((line, idx) => {
+        ctx.fillText(line, 677, 97 + idx * 11);
+      });
+
+      ctx.fillStyle = "#402315";
+      ctx.strokeStyle = "#21110a";
+      ctx.fillRect(875, 62, 120, 198);
+      ctx.strokeRect(875, 62, 120, 198);
+      ctx.fillStyle = "#1d263b";
+      ctx.fillRect(892, 78, 86, 67);
+      ctx.strokeRect(892, 78, 86, 67);
+
+      ctx.fillStyle = "#991b1b";
+      ctx.strokeStyle = COLORS.gold;
+      ctx.beginPath();
+      ctx.ellipse(935, 263, 70, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "bold 9px Tahoma";
+      ctx.fillText("Welcome", 935, 266);
+
+      const lampsX = [90, 550, 815, 1030];
+      lampsX.forEach((lx) => {
+        ctx.strokeStyle = "#111";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lx, 54);
+        ctx.lineTo(lx, 72);
+        ctx.stroke();
+
+        ctx.fillStyle = "#222";
+        ctx.beginPath();
+        ctx.moveTo(lx - 12, 72);
+        ctx.lineTo(lx + 12, 72);
+        ctx.lineTo(lx, 60);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = COLORS.gold;
+        ctx.beginPath();
+        ctx.arc(lx, 78, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        const grad = ctx.createRadialGradient(lx, 84, 4, lx, 125, 48);
+        grad.addColorStop(0, "rgba(254, 240, 138, 0.24)");
+        grad.addColorStop(1, "rgba(254, 240, 138, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(lx, 125, 48, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = "#2e1b12";
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 1;
+      ctx.fillRect(30, 118, 480, 57);
+      ctx.strokeRect(30, 118, 480, 57);
+
+      ctx.fillStyle = "#52525b";
+      ctx.fillRect(210, 100, 65, 38);
+      ctx.strokeRect(210, 100, 65, 38);
+
+      const mx = 175;
+      const my = 124 + app.pourAnim * 4;
+      drawCharacter(mx, my, "#0284c7", "#e0ac7e", true, 0, false);
+
+      ctx.fillStyle = "#991b1b";
+      ctx.fillRect(20, 265, 75, 80);
+      ctx.fillStyle = "#5c3821";
+      ctx.fillRect(90, 290, 45, 45);
+
+      const plants = [[30, 195], [550, 185], [800, 185], [1030, 185]];
+      plants.forEach(([px, py]) => {
+        ctx.fillStyle = "#b45309";
+        ctx.beginPath();
+        ctx.ellipse(px, py + 9, 14, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#16a34a";
+        ctx.beginPath();
+        ctx.arc(px, py - 5, 15, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      TABLES.forEach(drawTable);
+
+      const selGuest = getSelectedGuest();
+      if (selGuest) {
+        ctx.strokeStyle = COLORS.gold;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(selGuest.tableX, selGuest.tableY, 45, 22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      app.guests.forEach(drawGuest);
+
+      app.guests.forEach((g) => {
+        if (g.phase === "DRINKING" || g.phase === "LEAVING_HAPPY") {
+          for (let k = 0; k < Math.min(g.qty, 3); k++) {
+            drawDrinkGlass(g.tableX - 14 + k * 14, g.tableY - 3, g.drink, 0.72);
+          }
+        }
+      });
+
+      app.waiters.forEach(drawWaiter);
+    }
+
+    function drawControls() {
+      ctx.fillStyle = COLORS.panel;
+      ctx.strokeStyle = "#3a2f26";
+      ctx.lineWidth = 1;
+      ctx.fillRect(14, 412, WIDTH - 28, HEIGHT - 426);
+      ctx.strokeRect(14, 412, WIDTH - 28, HEIGHT - 426);
+
+      app.boxes.drinks = {};
+      const drinks = Object.keys(MENU_ITEMS);
+      drinks.forEach((drink, idx) => {
+        const x1 = 28 + idx * 206;
+        const y1 = 428;
+        const x2 = x1 + 194;
+        const y2 = 482;
+        app.boxes.drinks[drink] = [x1, y1, x2, y2];
+
+        const sel = app.prepDrink === drink;
+        const info = MENU_ITEMS[drink];
+        ctx.fillStyle = sel ? COLORS.cardSel : COLORS.card;
+        ctx.strokeStyle = sel ? COLORS.gold : "#4a3b2e";
+        ctx.lineWidth = sel ? 2 : 1;
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+        drawDrinkGlass(x1 + 24, (y1 + y2) / 2 + 2, drink, 0.85);
+        ctx.fillStyle = sel ? COLORS.gold : COLORS.cream;
+        ctx.font = "bold 13px Tahoma";
+        ctx.textAlign = "center";
+        ctx.fillText(`${drink} (${info.price} ج)`, x1 + 114, (y1 + y2) / 2 + 4);
+      });
+
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 14px Tahoma";
+      ctx.textAlign = "right";
+      ctx.fillText("العدد (بمؤشر الأسهم):", 320, 517);
+
+      ctx.fillStyle = "#120e0c";
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 2;
+      ctx.fillRect(215, 494, 60, 36);
+      ctx.strokeRect(215, 494, 60, 36);
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 16px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText(String(app.qty), 245, 518);
+
+      app.boxes.qtyUp = [282, 494, 322, 511];
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = COLORS.mint;
+      ctx.lineWidth = 1;
+      ctx.fillRect(282, 494, 40, 17);
+      ctx.strokeRect(282, 494, 40, 17);
+      ctx.fillStyle = COLORS.mint;
+      ctx.font = "bold 11px Tahoma";
+      ctx.fillText("▲", 302, 506);
+
+      app.boxes.qtyDown = [282, 513, 322, 530];
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = COLORS.coral;
+      ctx.fillRect(282, 513, 40, 17);
+      ctx.strokeRect(282, 513, 40, 17);
+      ctx.fillStyle = COLORS.coral;
+      ctx.fillText("▼", 302, 525);
+
+      app.boxes.extras = {};
+      EXTRAS.forEach((extra, idx) => {
+        const x1 = 28 + idx * 148;
+        const y1 = 542;
+        const x2 = x1 + 138;
+        const y2 = 584;
+        app.boxes.extras[extra] = [x1, y1, x2, y2];
+        const act = app.prepExtras.has(extra);
+        ctx.fillStyle = act ? COLORS.cardSel : COLORS.card;
+        ctx.strokeStyle = act ? COLORS.iceBlue : "#4a3b2e";
+        ctx.lineWidth = act ? 2 : 1;
+        ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+        ctx.fillStyle = act ? COLORS.iceBlue : COLORS.cream;
+        ctx.font = "bold 12px Tahoma";
+        ctx.textAlign = "center";
+        ctx.fillText(`+ ${extra}`, (x1 + x2) / 2, (y1 + y2) / 2 + 4);
+      });
+
+      const target = getSelectedGuest();
+      const tTxt = target ? `ترابيزة #${target.tableId}` : "لا توجد ترابيزة محددة";
+      const dTxt = (app.prepDrink && app.qty > 0)
+        ? `${app.qty} × ${app.prepDrink}`
+        : (app.prepDrink ? "اختر العدد بالمؤشر" : "لم يتم اختيار مشروب");
+      const eTxt = app.prepExtras.size ? [...app.prepExtras].join("، ") : "بدون إضافات";
+
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = "#4a3b2e";
+      ctx.lineWidth = 1;
+      ctx.fillRect(480, 496, WIDTH - 508, 88);
+      ctx.strokeRect(480, 496, WIDTH - 508, 88);
+
+      let tx = WIDTH - 48;
+      if (app.prepDrink) {
+        drawDrinkGlass(WIDTH - 72, 542, app.prepDrink, 1.05);
+        tx = WIDTH - 102;
+      }
+
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 14px Tahoma";
+      ctx.textAlign = "right";
+      ctx.fillText(`${tTxt}  |  الطلب: ${dTxt}`, tx, 524);
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "12px Tahoma";
+      ctx.fillText(`الإضافات: ${eTxt}`, tx, 558);
+
+      app.boxes.clearBtn = [28, 598, 210, 650];
+      ctx.fillStyle = "#332224";
+      ctx.strokeStyle = COLORS.coral;
+      ctx.fillRect(28, 598, 182, 52);
+      ctx.strokeRect(28, 598, 182, 52);
+      ctx.fillStyle = COLORS.coral;
+      ctx.font = "bold 13px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText("تفريغ الطلب", 119, 629);
+
+      app.boxes.serveBtn = [224, 598, 468, 650];
+      ctx.fillStyle = COLORS.gold;
+      ctx.fillRect(224, 598, 244, 52);
+      ctx.fillStyle = COLORS.panel;
+      ctx.font = "bold 14px Tahoma";
+      ctx.fillText("تسليم للويتر للترابيزة", 346, 629);
+
+      ctx.fillStyle = app.statusColor;
+      ctx.font = "bold 13px Tahoma";
+      ctx.fillText(app.statusMsg, WIDTH / 2, 686);
+    }
+
+    function drawMenu() {
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 42px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText("SADAT CAFE", WIDTH / 2, 185);
+
+      ctx.fillStyle = COLORS.cream;
+      ctx.font = "17px Tahoma";
+      ctx.fillText("أجواء كافيه دافئة، زباين على الترابيزات، وويتر يوصّل الطلبات", WIDTH / 2, 245);
+
+      const box = [WIDTH / 2 - 140, 315, WIDTH / 2 + 140, 375];
+      app.boxes.startBtn = box;
+      ctx.fillStyle = COLORS.gold;
+      ctx.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+      ctx.fillStyle = COLORS.panel;
+      ctx.font = "bold 18px Tahoma";
+      ctx.fillText("ابدأ الوردية", WIDTH / 2, 352);
+    }
+
+    function drawGameOver() {
+      ctx.fillStyle = COLORS.panel;
+      ctx.strokeStyle = COLORS.coral;
+      ctx.lineWidth = 2;
+      ctx.fillRect(210, 150, WIDTH - 420, HEIGHT - 290);
+      ctx.strokeRect(210, 150, WIDTH - 420, HEIGHT - 290);
+
+      ctx.fillStyle = COLORS.coral;
+      ctx.font = "bold 32px Tahoma";
+      ctx.textAlign = "center";
+      ctx.fillText("انتهت الوردية", WIDTH / 2, 215);
+
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 17px Tahoma";
+      ctx.fillText(
+        `الإيراد: ${app.cash} ج  |  الإكراميات: ${app.tips} ج  |  المُسلّم: ${app.servedCount}`,
+        WIDTH / 2, 285
+      );
+
+      const box = [WIDTH / 2 - 135, 360, WIDTH / 2 + 135, 418];
+      app.boxes.restartBtn = box;
+      ctx.fillStyle = COLORS.gold;
+      ctx.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+      ctx.fillStyle = COLORS.panel;
+      ctx.font = "bold 17px Tahoma";
+      ctx.fillText("ابدأ من جديد", WIDTH / 2, 395);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      drawTopBar();
+      if (app.state === "MENU") {
+        drawMenu();
+      } else if (app.state === "PLAYING") {
+        drawScenery();
+        drawControls();
+      } else if (app.state === "GAMEOVER") {
+        drawGameOver();
+      }
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
