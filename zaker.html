@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyOS | أرشيف ملفات المواد</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --panel: #111827;
+      --card: #182234;
+      --card-hover: #1e2b42;
+      --line: #26334d;
+      --ink: #f8fafc;
+      --sub: #94a3b8;
+      --accent: #4f46e5;
+      --accent-soft: rgba(79, 70, 229, 0.16);
+      --ok: #10b981;
+      --err: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      background: rgba(17, 24, 39, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.9rem;
+      color: #fff;
+    }
+
+    .brand-name {
+      font-size: 1.08rem;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-sub {
+      font-size: 0.74rem;
+      color: var(--sub);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: none;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.84rem;
+      border-radius: 9px;
+      padding: 7px 13px;
+      transition: 0.18s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: #4338ca;
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .btn-ghost:hover {
+      background: var(--card-hover);
+      border-color: #3b4d73;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .btn-danger:hover {
+      background: var(--err);
+      color: #fff;
+    }
+
+    .subject-tabs {
+      background: #0d1320;
+      border-bottom: 1px solid var(--line);
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+    }
+
+    .tab-pill {
+      background: var(--panel);
+      color: var(--sub);
+      border: 1px solid var(--line);
+      padding: 5px 13px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+    .tab-pill.active {
+      background: var(--accent-soft);
+      color: #c7d2fe;
+      border-color: var(--accent);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 295px 1fr;
+      flex: 1;
+      min-height: calc(100vh - 96px);
+      transition: grid-template-columns 0.2s ease;
+    }
+
+    .workspace.sidebar-collapsed {
+      grid-template-columns: 0px 1fr;
+    }
+
+    .workspace.sidebar-collapsed .sidebar {
+      padding: 0;
+      border-left: none;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    @media (max-width: 900px) {
+      .workspace,
+      .workspace.sidebar-collapsed {
+        grid-template-columns: 1fr;
+      }
+      .workspace.sidebar-collapsed .sidebar {
+        display: none;
+      }
+    }
+
+    .sidebar {
+      background: var(--panel);
+      border-left: 1px solid var(--line);
+      padding: 14px;
+      overflow-y: auto;
+      transition: padding 0.2s ease, opacity 0.18s ease;
+    }
+
+    .dropzone {
+      border: 1.5px dashed #3b4d73;
+      background: rgba(24, 34, 52, 0.7);
+      border-radius: 12px;
+      padding: 14px 12px;
+      text-align: center;
+      cursor: pointer;
+      margin-bottom: 14px;
+      transition: 0.18s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: #6366f1;
+      background: var(--accent-soft);
+    }
+    .dropzone-title {
+      font-weight: 800;
+      font-size: 0.88rem;
+      color: #e2e8f0;
+    }
+    .dropzone-hint {
+      font-size: 0.74rem;
+      color: var(--sub);
+      margin-top: 3px;
+    }
+
+    .group-section {
+      margin-bottom: 14px;
+    }
+
+    .group-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.86rem;
+      font-weight: 800;
+      color: #e2e8f0;
+      padding-bottom: 5px;
+      margin-bottom: 7px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .group-count {
+      font-size: 0.72rem;
+      color: var(--sub);
+      background: var(--card);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .doc-item {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 9px 11px;
+      margin-bottom: 7px;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .doc-item:hover {
+      background: var(--card-hover);
+      border-color: #3b4d73;
+    }
+    .doc-item.selected {
+      border-color: #6366f1;
+      background: rgba(79, 70, 229, 0.12);
+    }
+
+    .doc-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #f8fafc;
+      word-break: break-word;
+    }
+
+    .doc-foot {
+      margin-top: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      color: var(--sub);
+    }
+
+    .subject-select {
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 2px 6px;
+      font-size: 0.74rem;
+      outline: none;
+    }
+
+    .remove-btn {
+      background: transparent;
+      color: #fca5a5;
+      padding: 2px 7px;
+      font-size: 0.74rem;
+      border-radius: 7px;
+    }
+    .remove-btn:hover {
+      background: rgba(239, 68, 68, 0.18);
+    }
+
+    .stage {
+      position: relative;
+      padding: 6px 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: var(--bg);
+      min-width: 0;
+    }
+
+    .stage-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 6px;
+      min-height: 24px;
+    }
+
+    .stage-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .zoom-pill {
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: #c7d2fe;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 1px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .ink-toolbar {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      z-index: 80;
+      background: rgba(17, 24, 39, 0.96);
+      backdrop-filter: blur(12px);
+      border: 1px solid #3b4d73;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      border-radius: 14px;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .ink-toolbar.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
+    }
+
+    .tool-btn {
+      background: var(--card);
+      color: var(--sub);
+      border: 1px solid var(--line);
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      border-radius: 8px;
+    }
+    .tool-btn.active {
+      background: var(--accent-soft);
+      color: #c7d2fe;
+      border-color: var(--accent);
+    }
+    .tool-btn.eraser-active {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: var(--err);
+    }
+
+    .color-input {
+      width: 32px;
+      height: 30px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+      padding: 2px;
+    }
+
+    .size-select {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 0.8rem;
+      outline: none;
+    }
+
+    .pages-container {
+      flex: 1;
+      min-height: 85vh;
+      max-height: 90vh;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #0d1320;
+    }
+
+    .page-slot {
+      position: relative;
+      flex-shrink: 0;
+      display: flex;
+      justify-content: center;
+    }
+
+    .page-sheet {
+      position: relative;
+      transform-origin: top center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fff;
+      will-change: transform;
+    }
+
+    .page-sheet canvas.pdf-canvas {
+      display: block;
+    }
+
+    .page-sheet canvas.ink-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .page-sheet canvas.ink-canvas.draw-active {
+      cursor: crosshair;
+    }
+    .page-sheet canvas.ink-canvas.pan-mode {
+      pointer-events: none;
+    }
+
+    .page-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(15, 23, 42, 0.78);
+      color: #f8fafc;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    .placeholder-box {
+      flex: 1;
+      min-height: 540px;
+      border: 1.5px dashed var(--line);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--sub);
+      padding: 24px;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand-box">
+      <button type="button" id="toggleSidebarBtn" class="btn-ghost" onclick="toggleSidebar()">☰ القائمة</button>
+      <div class="brand-mark">OS</div>
+      <div>
+        <div class="brand-name">StudyOS</div>
+        <div class="brand-sub">حفظ تلقائي للملفات وتصنيف حسب المادة</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button type="button" class="btn-primary" onclick="document.getElementById('fileInput').click()">+ إضافة PDF</button>
+      <button type="button" class="btn-danger" onclick="clearVault()">مسح الكل</button>
+      <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple style="display:none" onchange="handleUpload(this.files)" />
+    </div>
+  </header>
+
+  <nav class="subject-tabs" id="subjectTabs"></nav>
+
+  <div class="workspace" id="workspaceGrid">
+    <aside class="sidebar">
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+        <div class="dropzone-title">اسحب ملفات PDF هنا أو اضغط للاختيار</div>
+        <div class="dropzone-hint">يُحفظ الملف تلقائياً ويُصنّف حسب المادة</div>
+      </div>
+      <div id="docsList"></div>
+    </aside>
+
+    <main class="stage" id="stageArea"></main>
+  </div>
+
+  <script>
+    if (window['pdfjsLib']) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const DB_NAME = 'StudyOS_PDF_Vault_DB';
+    const STORE_NAME = 'pdfs';
+    const FLOATING_BAR_TIMEOUT_MS = 5000;
+
+    const SUBJECT_RULES = [
+      {
+        subject: 'Calculus',
+        keywords: ['calculus', 'limit', 'limits', 'derivative', 'derivatives', 'integral', 'integrals', 'continuity', 'تفاضل', 'تكامل', 'نهايات', 'اتصال']
+      },
+      {
+        subject: 'Computer Systems',
+        keywords: ['computer', 'system', 'binary', 'hex', 'hexadecimal', 'logic', 'gate', 'gates', 'cpu', 'memory', 'ascii', 'حاسب', 'ثنائي', 'منطق']
+      },
+      {
+        subject: 'Electricity & Electronics',
+        keywords: ['electricity', 'electronics', 'ohm', 'kirchhoff', 'kcl', 'kvl', 'circuit', 'circuits', 'resistor', 'voltage', 'current', 'كهرباء', 'الكترونيات', 'دوائر', 'مقاومة']
+      }
+    ];
+
+    const ALL_SUBJECTS = [...SUBJECT_RULES.map(r => r.subject), 'غير مصنف'];
+
+    let db = null;
+    let docs = [];
+    let activeSubject = 'ALL';
+    let activeDocId = null;
+    let sidebarCollapsed = false;
+    let pdfZoom = 1.0; // 0.65 to 2.2
+    let renderedBaseZoom = 1.0;
+    let drawMode = 'pen'; // 'pen' | 'eraser' | 'pan'
+    let penColor = '#ef4444';
+    let penSize = 3;
+    let eraserSize = 18;
+    let renderToken = 0;
+    let wheelHideTimer = null;
+    let zoomCommitTimer = null;
+    let isHoveringFloatingBar = false;
+
+    function openDatabase() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(STORE_NAME)) {
+            database.createObjectStore(STORE_NAME, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function getAllDocsFromDB() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const list = (req.result || []).sort((a, b) => b.id - a.id);
+          resolve(list);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function putDocInDB(record) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.put(record);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function deleteDocFromDB(id) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.delete(Number(id));
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function clearAllDocsInDB() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.clear();
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function detectSubject(text) {
+      const hay = text.toLowerCase();
+      let best = 'غير مصنف';
+      let bestScore = 0;
+
+      for (const rule of SUBJECT_RULES) {
+        let score = 0;
+        for (const kw of rule.keywords) {
+          if (hay.includes(kw.toLowerCase())) score += 1;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = rule.subject;
+        }
+      }
+      return bestScore > 0 ? best : 'غير مصنف';
+    }
+
+    async function readFirstPagesText(file) {
+      if (!window['pdfjsLib']) return '';
+      try {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        const limit = Math.min(pdf.numPages, 2);
+        let text = '';
+        for (let p = 1; p <= limit; p++) {
+          const page = await pdf.getPage(p);
+          const content = await page.getTextContent();
+          text += ' ' + content.items.map(i => i.str).join(' ');
+        }
+        return text;
+      } catch {
+        return '';
+      }
+    }
+
+    function toggleSidebar() {
+      sidebarCollapsed = !sidebarCollapsed;
+      document.getElementById('workspaceGrid')?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+      const btn = document.getElementById('toggleSidebarBtn');
+      if (btn) {
+        btn.textContent = sidebarCollapsed ? '☰ إظهار القائمة' : '☰ القائمة';
+      }
+      const doc = docs.find(d => Number(d.id) === Number(activeDocId));
+      if (doc) {
+        setTimeout(() => renderPdfPages(doc), 220);
+      }
+    }
+
+    function applySmoothZoomVisual() {
+      const ratio = pdfZoom / (renderedBaseZoom || 1);
+      document.querySelectorAll('.page-slot').forEach(slot => {
+        const baseW = Number(slot.dataset.baseW || 0);
+        const baseH = Number(slot.dataset.baseH || 0);
+        const sheet = slot.querySelector('.page-sheet');
+        if (baseW && baseH) {
+          slot.style.width = `${Math.round(baseW * ratio)}px`;
+          slot.style.height = `${Math.round(baseH * ratio)}px`;
+        }
+        if (sheet) {
+          sheet.style.transform = `scale(${ratio})`;
+        }
+      });
+    }
+
+    function applyZoomValue(nextZoom) {
+      const clamped = Math.min(2.2, Math.max(0.65, Number(nextZoom.toFixed(3))));
+      if (clamped === pdfZoom) return;
+      pdfZoom = clamped;
+      const pill = document.getElementById('zoomPill');
+      if (pill) pill.textContent = `${Math.round(pdfZoom * 100)}%`;
+
+      applySmoothZoomVisual();
+
+      clearTimeout(zoomCommitTimer);
+      zoomCommitTimer = setTimeout(() => {
+        const doc = docs.find(d => Number(d.id) === Number(activeDocId));
+        if (doc) renderPdfPages(doc);
+      }, 220);
+    }
+
+    function setFloatingBarVisible(show) {
+      const bar = document.getElementById('inkToolbar');
+      if (!bar) return;
+      bar.classList.toggle('visible', Boolean(show));
+    }
+
+    function scheduleFloatingBarHide() {
+      clearTimeout(wheelHideTimer);
+      wheelHideTimer = setTimeout(() => {
+        if (!isHoveringFloatingBar) {
+          setFloatingBarVisible(false);
+        }
+      }, FLOATING_BAR_TIMEOUT_MS);
+    }
+
+    function triggerScrollBarShow() {
+      setFloatingBarVisible(true);
+      scheduleFloatingBarHide();
+    }
+
+    function hideFloatingBarImmediately() {
+      clearTimeout(wheelHideTimer);
+      setFloatingBarVisible(false);
+    }
+
+    function bindFloatingBarEvents() {
+      const bar = document.getElementById('inkToolbar');
+      if (!bar || bar.dataset.bound === '1') return;
+      bar.dataset.bound = '1';
+
+      bar.addEventListener('pointerenter', () => {
+        isHoveringFloatingBar = true;
+        clearTimeout(wheelHideTimer);
+        setFloatingBarVisible(true);
+      });
+
+      bar.addEventListener('pointerleave', () => {
+        isHoveringFloatingBar = false;
+        scheduleFloatingBarHide();
+      });
+    }
+
+    async function handleUpload(fileList) {
+      const selected = Array.from(fileList || []).filter(
+        f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+      );
+      if (selected.length === 0) return;
+
+      for (const file of selected) {
+        const id = Date.now() + Math.floor(Math.random() * 10000);
+        const extracted = await readFirstPagesText(file);
+        const subject = detectSubject(`${file.name} ${extracted}`);
+
+        const record = {
+          id,
+          name: file.name,
+          subject,
+          addedAt: new Date().toLocaleDateString('ar-EG'),
+          annotations: {},
+          blob: file
+        };
+
+        await putDocInDB(record);
+        activeDocId = id;
+      }
+
+      docs = await getAllDocsFromDB();
+      renderTabs();
+      renderDocs();
+      renderStage();
+      document.getElementById('fileInput').value = '';
+    }
+
+    async function updateDocSubject(id, subject) {
+      const target = docs.find(d => Number(d.id) === Number(id));
+      if (!target) return;
+      target.subject = subject;
+      await putDocInDB(target);
+      renderTabs();
+      renderDocs();
+      if (Number(activeDocId) === Number(id)) renderStage();
+    }
+
+    async function removeDoc(id) {
+      await deleteDocFromDB(id);
+      docs = await getAllDocsFromDB();
+      if (Number(activeDocId) === Number(id)) {
+        activeDocId = docs[0]?.id || null;
+      }
+      renderTabs();
+      renderDocs();
+      renderStage();
+    }
+
+    async function clearVault() {
+      if (docs.length === 0) return;
+      if (!confirm('متأكد عايز تمسح كل الملفات المحفوظة؟')) return;
+      await clearAllDocsInDB();
+      docs = [];
+      activeSubject = 'ALL';
+      activeDocId = null;
+      renderTabs();
+      renderDocs();
+      renderStage();
+    }
+
+    function setDrawMode(mode) {
+      drawMode = mode;
+      const isDrawing = mode === 'pen' || mode === 'eraser';
+      document.querySelectorAll('.ink-canvas').forEach(c => {
+        c.classList.toggle('draw-active', isDrawing);
+        c.classList.toggle('pan-mode', mode === 'pan');
+      });
+      document.getElementById('penBtn')?.classList.toggle('active', mode === 'pen');
+      document.getElementById('eraserBtn')?.classList.toggle('eraser-active', mode === 'eraser');
+      document.getElementById('panBtn')?.classList.toggle('active', mode === 'pan');
+      scheduleFloatingBarHide();
+    }
+
+    function isCanvasBlank(canvas) {
+      const ctx = canvas.getContext('2d');
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] !== 0) return false;
+      }
+      return true;
+    }
+
+    function attachInkHandlers(docId, pageNum, inkCanvas) {
+      const ctx = inkCanvas.getContext('2d');
+      let drawing = false;
+      let lastX = 0;
+      let lastY = 0;
+
+      function getPos(e) {
+        const rect = inkCanvas.getBoundingClientRect();
+        const scaleX = inkCanvas.width / rect.width;
+        const scaleY = inkCanvas.height / rect.height;
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY
+        };
+      }
+
+      inkCanvas.addEventListener('pointerdown', (e) => {
+        hideFloatingBarImmediately();
+        if (drawMode !== 'pen' && drawMode !== 'eraser') return;
+        inkCanvas.setPointerCapture(e.pointerId);
+        drawing = true;
+        const pos = getPos(e);
+        lastX = pos.x;
+        lastY = pos.y;
+      });
+
+      inkCanvas.addEventListener('pointermove', (e) => {
+        if (!drawing || (drawMode !== 'pen' && drawMode !== 'eraser')) return;
+        const pos = getPos(e);
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (drawMode === 'eraser') {
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.strokeStyle = 'rgba(0,0,0,1)';
+          ctx.lineWidth = eraserSize * pdfZoom;
+        } else {
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.strokeStyle = penColor;
+          ctx.lineWidth = penSize * pdfZoom;
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        ctx.restore();
+
+        lastX = pos.x;
+        lastY = pos.y;
+      });
+
+      async function finishStroke(e) {
+        if (!drawing) return;
+        drawing = false;
+        if (inkCanvas.hasPointerCapture(e.pointerId)) {
+          inkCanvas.releasePointerCapture(e.pointerId);
+        }
+        const target = docs.find(d => Number(d.id) === Number(docId));
+        if (!target) return;
+        target.annotations = target.annotations || {};
+        if (isCanvasBlank(inkCanvas)) {
+          delete target.annotations[pageNum];
+        } else {
+          target.annotations[pageNum] = inkCanvas.toDataURL('image/png');
+        }
+        await putDocInDB(target);
+      }
+
+      inkCanvas.addEventListener('pointerup', finishStroke);
+      inkCanvas.addEventListener('pointercancel', finishStroke);
+    }
+
+    function bindTouchpadPinchZoom(container) {
+      if (container.dataset.zoomBound === '1') return;
+      container.dataset.zoomBound = '1';
+
+      let pinchStartDist = 0;
+      let pinchStartZoom = pdfZoom;
+
+      container.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          const step = e.deltaY < 0 ? 0.03 : -0.03;
+          applyZoomValue(pdfZoom + step);
+          return;
+        }
+        triggerScrollBarShow();
+      }, { passive: false });
+
+      container.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          pinchStartDist = Math.hypot(dx, dy);
+          pinchStartZoom = pdfZoom;
+          hideFloatingBarImmediately();
+        }
+      }, { passive: true });
+
+      container.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          const rawRatio = dist / pinchStartDist;
+          const dampedRatio = 1 + (rawRatio - 1) * 0.45;
+          applyZoomValue(pinchStartZoom * dampedRatio);
+          return;
+        }
+        triggerScrollBarShow();
+      }, { passive: false });
+
+      container.addEventListener('touchend', (e) => {
+        if (e.touches.length < 2) {
+          pinchStartDist = 0;
+        }
+        scheduleFloatingBarHide();
+      }, { passive: true });
+    }
+
+    async function renderPdfPages(docRecord) {
+      const container = document.getElementById('pagesContainer');
+      if (!container || !docRecord?.blob || !window['pdfjsLib']) return;
+
+      bindFloatingBarEvents();
+      bindTouchpadPinchZoom(container);
+      container.addEventListener('scroll', triggerScrollBarShow, { passive: true });
+      container.addEventListener('touchcancel', scheduleFloatingBarHide, { passive: true });
+
+      const currentToken = ++renderToken;
+      const targetZoom = pdfZoom;
+      renderedBaseZoom = targetZoom;
+
+      try {
+        const buf = await docRecord.blob.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        if (currentToken !== renderToken) return;
+
+        const availWidth = Math.max(280, container.clientWidth - 36);
+        const fragment = document.createDocumentFragment();
+
+        for (let p = 1; p <= pdf.numPages; p++) {
+          if (currentToken !== renderToken) return;
+          const page = await pdf.getPage(p);
+          const unscaled = page.getViewport({ scale: 1 });
+          const baseFitScale = Math.min(1.45, availWidth / unscaled.width);
+          const viewport = page.getViewport({ scale: baseFitScale * targetZoom });
+
+          const slot = document.createElement('div');
+          slot.className = 'page-slot';
+          slot.dataset.baseW = String(viewport.width);
+          slot.dataset.baseH = String(viewport.height);
+          slot.style.width = `${viewport.width}px`;
+          slot.style.height = `${viewport.height}px`;
+
+          const sheet = document.createElement('div');
+          sheet.className = 'page-sheet';
+          sheet.style.width = `${viewport.width}px`;
+          sheet.style.height = `${viewport.height}px`;
+
+          const pdfCanvas = document.createElement('canvas');
+          pdfCanvas.className = 'pdf-canvas';
+          pdfCanvas.width = viewport.width;
+          pdfCanvas.height = viewport.height;
+
+          const inkCanvas = document.createElement('canvas');
+          inkCanvas.id = `ink-${docRecord.id}-${p}`;
+          inkCanvas.className = `ink-canvas ${drawMode === 'pan' ? 'pan-mode' : 'draw-active'}`;
+          inkCanvas.width = viewport.width;
+          inkCanvas.height = viewport.height;
+
+          const badge = document.createElement('div');
+          badge.className = 'page-badge';
+          badge.textContent = `صفحة ${p}`;
+
+          sheet.appendChild(pdfCanvas);
+          sheet.appendChild(inkCanvas);
+          sheet.appendChild(badge);
+          slot.appendChild(sheet);
+
+          await page.render({
+            canvasContext: pdfCanvas.getContext('2d'),
+            viewport
+          }).promise;
+
+          const savedDataUrl = docRecord.annotations?.[p];
+          if (savedDataUrl) {
+            const img = new Image();
+            img.onload = () => {
+              inkCanvas.getContext('2d').drawImage(img, 0, 0, inkCanvas.width, inkCanvas.height);
+            };
+            img.src = savedDataUrl;
+          }
+
+          attachInkHandlers(docRecord.id, p, inkCanvas);
+          fragment.appendChild(slot);
+        }
+
+        if (currentToken !== renderToken) return;
+        container.replaceChildren(fragment);
+        applySmoothZoomVisual();
+      } catch {
+        if (currentToken === renderToken) {
+          container.innerHTML = `<div style="color:#fca5a5; font-size:0.88rem; padding:20px;">تعذر عرض صفحات هذا الملف.</div>`;
+        }
+      }
+    }
+
+    function renderTabs() {
+      const subjects = ['ALL', ...new Set(docs.map(d => d.subject))];
+      if (!subjects.includes(activeSubject)) activeSubject = 'ALL';
+      const bar = document.getElementById('subjectTabs');
+      bar.innerHTML = subjects.map(s => `
+        <button type="button" class="tab-pill ${activeSubject === s ? 'active' : ''}" onclick="selectSubject('${s}')">
+          ${s === 'ALL' ? 'الكل' : s}
+        </button>
+      `).join('');
+    }
+
+    function selectSubject(s) {
+      activeSubject = s;
+      renderTabs();
+      renderDocs();
+    }
+
+    function renderDocs() {
+      const container = document.getElementById('docsList');
+      const filtered = activeSubject === 'ALL'
+        ? docs
+        : docs.filter(d => d.subject === activeSubject);
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<p style="color:var(--sub); font-size:0.86rem; text-align:center;">لا توجد ملفات في هذا القسم حالياً.</p>`;
+        return;
+      }
+
+      const groups = {};
+      filtered.forEach(d => {
+        if (!groups[d.subject]) groups[d.subject] = [];
+        groups[d.subject].push(d);
+      });
+
+      container.innerHTML = Object.entries(groups).map(([subject, items]) => `
+        <div class="group-section">
+          <div class="group-head">
+            <span>${subject}</span>
+            <span class="group-count">${items.length}</span>
+          </div>
+          ${items.map(item => `
+            <div class="doc-item ${Number(item.id) === Number(activeDocId) ? 'selected' : ''}" onclick="openDoc(${item.id})">
+              <div class="doc-title">${item.name}</div>
+              <div class="doc-foot" onclick="event.stopPropagation()">
+                <select class="subject-select" onchange="updateDocSubject(${item.id}, this.value)">
+                  ${ALL_SUBJECTS.map(sub => `
+                    <option value="${sub}" ${item.subject === sub ? 'selected' : ''}>${sub}</option>
+                  `).join('')}
+                </select>
+                <button type="button" class="remove-btn" onclick="removeDoc(${item.id})">حذف</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+    }
+
+    function openDoc(id) {
+      activeDocId = Number(id);
+      renderDocs();
+      renderStage();
+    }
+
+    function renderStage() {
+      const stage = document.getElementById('stageArea');
+      const doc = docs.find(d => Number(d.id) === Number(activeDocId));
+
+      if (!doc) {
+        stage.innerHTML = `
+          <div class="placeholder-box">
+            <div style="font-weight:800; color:#f8fafc;">لا يوجد ملف معروض حالياً</div>
+            <div style="font-size:0.86rem;">أضف ملف PDF ليتم حفظه وعرضه هنا والكتابة عليه.</div>
+          </div>
+        `;
+        return;
+      }
+
+      stage.innerHTML = `
+        <div class="stage-strip">
+          <div class="stage-title">${doc.name} • ${doc.subject}</div>
+          <span class="zoom-pill" id="zoomPill">${Math.round(pdfZoom * 100)}%</span>
+        </div>
+
+        <div id="inkToolbar" class="ink-toolbar">
+          <button type="button" id="penBtn" class="tool-btn ${drawMode === 'pen' ? 'active' : ''}" onclick="setDrawMode('pen')">✏️ قلم</button>
+          <button type="button" id="eraserBtn" class="tool-btn ${drawMode === 'eraser' ? 'eraser-active' : ''}" onclick="setDrawMode('eraser')">🧹 ممحاة</button>
+          <button type="button" id="panBtn" class="tool-btn ${drawMode === 'pan' ? 'active' : ''}" onclick="setDrawMode('pan')">👆 تحريك</button>
+          <input type="color" class="color-input" value="${penColor}" title="لون القلم" onchange="penColor = this.value" />
+          <select class="size-select" title="سمك القلم" onchange="penSize = Number(this.value)">
+            <option value="2" ${penSize === 2 ? 'selected' : ''}>رفيع</option>
+            <option value="3" ${penSize === 3 ? 'selected' : ''}>متوسط</option>
+            <option value="6" ${penSize === 6 ? 'selected' : ''}>عريض</option>
+          </select>
+        </div>
+
+        <div class="pages-container" id="pagesContainer"></div>
+      `;
+
+      renderPdfPages(doc);
+    }
+
+    const dropzone = document.getElementById('dropzone');
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+      });
+    });
+    dropzone.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) {
+        handleUpload(e.dataTransfer.files);
+      }
+    });
+
+    (async function init() {
+      db = await openDatabase();
+      docs = await getAllDocsFromDB();
+      activeDocId = docs[0]?.id || null;
+      renderTabs();
+      renderDocs();
+      renderStage();
+    })();
+  </script>
+</body>
+</html>
